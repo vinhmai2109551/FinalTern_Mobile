@@ -10,6 +10,7 @@ import {
   TextInput,
   Button,
   Alert,
+  Pressable,
 } from 'react-native';
 import { getDb } from './src/db';
 
@@ -19,7 +20,7 @@ type Habit = {
   title: string;
   description: string | null;
   active: number;
-  done_today: number;
+  done_today: number;      // 0 hoặc 1
   created_at: number | null;
 };
 
@@ -38,7 +39,7 @@ export default function App() {
     setHabits(allHabits);
   };
 
-  // Khởi tạo DB + seed + load list
+  // Khởi tạo DB + seed + load list (Câu 2–3)
   useEffect(() => {
     (async () => {
       const db = await getDb();
@@ -107,15 +108,46 @@ export default function App() {
     await loadHabits();
   };
 
+  // 🔥 Câu 5: Toggle done_today khi bấm vào habit
+  const toggleDoneToday = async (habit: Habit) => {
+    const db = await getDb();
+    const newValue = habit.done_today === 1 ? 0 : 1;
+
+    await db.runAsync(
+      'UPDATE habits SET done_today = ? WHERE id = ?',
+      newValue,
+      habit.id
+    );
+
+    await loadHabits();
+  };
+
   // Render từng item
-  const renderItem = ({ item }: { item: Habit }) => (
-    <View style={styles.item}>
-      <Text style={styles.title}>{item.title}</Text>
-      {item.description ? (
-        <Text style={styles.description}>{item.description}</Text>
-      ) : null}
-    </View>
-  );
+  const renderItem = ({ item }: { item: Habit }) => {
+    const done = item.done_today === 1;
+
+    return (
+      <Pressable
+        onPress={() => toggleDoneToday(item)}
+        style={[
+          styles.item,
+          done && styles.itemDone,
+        ]}
+      >
+        <Text style={[styles.title, done && styles.titleDone]}>
+          {done ? '✅ ' : ''}{item.title}
+        </Text>
+
+        {item.description ? (
+          <Text style={styles.description}>{item.description}</Text>
+        ) : null}
+
+        <Text style={styles.statusText}>
+          Hôm nay: {done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}
+        </Text>
+      </Pressable>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -211,14 +243,28 @@ const styles = StyleSheet.create({
     backgroundColor: '#f4f4f5',
     marginBottom: 8,
   },
+  itemDone: {
+    backgroundColor: '#dcfce7',
+    borderWidth: 1,
+    borderColor: '#22c55e',
+  },
   title: {
     fontSize: 16,
     fontWeight: '600',
+  },
+  titleDone: {
+    textDecorationLine: 'line-through',
+    color: '#16a34a',
   },
   description: {
     marginTop: 4,
     fontSize: 14,
     color: '#4b5563',
+  },
+  statusText: {
+    marginTop: 6,
+    fontSize: 13,
+    color: '#6b7280',
   },
   emptyContainer: {
     flex: 1,
