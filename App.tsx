@@ -14,6 +14,9 @@ import {
 } from 'react-native';
 import { getDb } from './src/db';
 
+// Câu 9: URL API dùng MockAPI.io (của bạn)
+const API_URL = 'https://6917f24021a96359486e507e.mockapi.io/habits';
+
 // Kiểu Habit giống cấu trúc bảng trong DB
 type Habit = {
   id: number;
@@ -31,11 +34,15 @@ export default function App() {
   const [descInput, setDescInput] = useState('');
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
 
-  // 🔍 Câu 8: state cho search & filter
+  // Câu 8: search + filter
   const [searchText, setSearchText] = useState('');
   const [showOnlyActive, setShowOnlyActive] = useState(false);
 
-  // Hàm load danh sách habits
+  // Câu 9: trạng thái import API
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  // Hàm load danh sách habits từ DB
   const loadHabits = async () => {
     const db = await getDb();
     const allHabits = await db.getAllAsync<Habit>(
@@ -44,11 +51,12 @@ export default function App() {
     setHabits(allHabits);
   };
 
-  // Khởi tạo DB + seed + load list (Câu 2–3)
+  // Khởi tạo DB + seed + load list (Câu 1–3)
   useEffect(() => {
     (async () => {
       const db = await getDb();
 
+      // Tạo bảng nếu chưa có
       await db.execAsync(`
         CREATE TABLE IF NOT EXISTS habits (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,6 +68,7 @@ export default function App() {
         );
       `);
 
+      // Seed nếu bảng trống
       const row = await db.getFirstAsync<{ count: number }>(
         'SELECT COUNT(*) AS count FROM habits'
       );
@@ -92,7 +101,7 @@ export default function App() {
     setModalVisible(true);
   };
 
-  // Câu 4 + 6: Lưu habit (thêm hoặc sửa)
+  // Câu 4 + 6: Lưu habit (thêm mới hoặc sửa)
   const handleSaveHabit = async () => {
     const title = titleInput.trim();
     const desc = descInput.trim();
@@ -105,7 +114,7 @@ export default function App() {
     const db = await getDb();
 
     if (editingHabit) {
-      // Đang sửa: UPDATE
+      // Sửa
       await db.runAsync(
         'UPDATE habits SET title = ?, description = ? WHERE id = ?',
         title,
@@ -113,7 +122,7 @@ export default function App() {
         editingHabit.id
       );
     } else {
-      // Thêm mới: INSERT
+      // Thêm mới
       await db.runAsync(
         'INSERT INTO habits (title, description, created_at) VALUES (?, ?, ?)',
         title,
@@ -151,7 +160,7 @@ export default function App() {
     setModalVisible(true);
   };
 
-  // Câu 7: XÓA habit (có xác nhận)
+  // Câu 7: Xoá habit (có confirm)
   const deleteHabit = (habit: Habit) => {
     Alert.alert(
       'Xoá thói quen',
@@ -176,31 +185,82 @@ export default function App() {
     );
   };
 
-  // 🔥 Câu 8: tính danh sách đã được filter theo search + active
+  // Câu 8: danh sách đã filter theo search + active
   const filteredHabits = useMemo(() => {
     const keyword = searchText.trim().toLowerCase();
 
     return habits.filter(habit => {
-      if (showOnlyActive && habit.active === 0) {
-        return false;
-      }
-
+      if (showOnlyActive && habit.active === 0) return false;
       if (!keyword) return true;
-
       return habit.title.toLowerCase().includes(keyword);
-      // Nếu muốn search cả description thì thêm:
-      // || (habit.description ?? '').toLowerCase().includes(keyword);
     });
   }, [habits, searchText, showOnlyActive]);
 
-  // Render từng item
+  // Câu 9: Import từ MockAPI, tránh trùng title
+  const importFromApi = async () => {
+    try {
+      setImportLoading(true);
+      setImportError(null);
+
+      const res = await fetch(API_URL);
+      if (!res.ok) {
+        throw new Error(`Import thất bại: ${res.status}`);
+      }
+
+      const data = await res.json();
+
+      const apiHabits: {
+        title?: string;
+        name?: string;
+        description?: string;
+        active?: number;
+      }[] = data;
+
+      const db = await getDb();
+
+      // lấy các title đã có
+      const existingTitles = new Set(
+        habits.map(h => h.title.trim().toLowerCase())
+      );
+
+      for (const item of apiHabits) {
+        const rawTitle = (item.title ?? item.name ?? '').trim();
+        if (!rawTitle) continue;
+
+        const normalized = rawTitle.toLowerCase();
+        if (existingTitles.has(normalized)) continue; // trùng thì bỏ
+
+        const desc = (item.description ?? '').trim();
+        const active = item.active ?? 1;
+
+        await db.runAsync(
+          'INSERT INTO habits (title, description, active, created_at) VALUES (?, ?, ?, ?)',
+          rawTitle,
+          desc,
+          active,
+          Date.now()
+        );
+
+        existingTitles.add(normalized);
+      }
+
+      await loadHabits();
+      setImportLoading(false);
+    } catch (err: any) {
+      console.log('Import error', err);
+      setImportError(err?.message ?? 'Có lỗi xảy ra khi import');
+      setImportLoading(false);
+    }
+  };
+
+  // Render từng item trong list
   const renderItem = ({ item }: { item: Habit }) => {
     const done = item.done_today === 1;
 
     return (
       <Pressable
-        onPress={() => toggleDoneToday(item)}      // tap: toggle done_today
-        onLongPress={() => openEditModal(item)}    // long press: sửa
+        onPress={() => toggleDoneToday(item)}
+        onLongPress={() => openEditModal(item)}
         style={[
           styles.item,
           done && styles.itemDone,
@@ -219,10 +279,7 @@ export default function App() {
             Hôm nay: {done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}
           </Text>
 
-          <Pressable
-            onPress={() => deleteHabit(item)}
-            hitSlop={8}
-          >
+          <Pressable onPress={() => deleteHabit(item)} hitSlop={8}>
             <Text style={styles.deleteText}>Xoá</Text>
           </Pressable>
         </View>
@@ -238,7 +295,7 @@ export default function App() {
     <SafeAreaView style={styles.container}>
       <Text style={styles.header}>Habit Tracker</Text>
 
-      {/* 🔍 Thanh search + filter (Câu 8) */}
+      {/* Search + filter */}
       <View style={styles.searchWrapper}>
         <TextInput
           placeholder="Tìm kiếm theo tiêu đề..."
@@ -254,6 +311,18 @@ export default function App() {
             {showOnlyActive ? 'Hiện tất cả' : 'Chỉ hiện active'}
           </Text>
         </Pressable>
+      </View>
+
+      {/* Nút Import từ API */}
+      <View style={styles.importWrapper}>
+        <Button
+          title={importLoading ? 'Đang import...' : 'Import từ API'}
+          onPress={importFromApi}
+          disabled={importLoading}
+        />
+        {importError && (
+          <Text style={styles.importError}>{importError}</Text>
+        )}
       </View>
 
       {/* Nút thêm thói quen */}
@@ -366,6 +435,14 @@ const styles = StyleSheet.create({
   filterText: {
     fontSize: 13,
     color: '#2563eb',
+  },
+  importWrapper: {
+    marginBottom: 8,
+  },
+  importError: {
+    marginTop: 4,
+    fontSize: 13,
+    color: 'red',
   },
   addButtonWrapper: {
     marginBottom: 12,
