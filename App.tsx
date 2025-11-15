@@ -6,10 +6,14 @@ import {
   Text,
   FlatList,
   StyleSheet,
+  Modal,
+  TextInput,
+  Button,
+  Alert,
 } from 'react-native';
 import { getDb } from './src/db';
 
-// Định nghĩa kiểu Habit (đúng theo bảng trong DB)
+// Kiểu Habit giống cấu trúc bảng trong DB
 type Habit = {
   id: number;
   title: string;
@@ -21,7 +25,20 @@ type Habit = {
 
 export default function App() {
   const [habits, setHabits] = useState<Habit[]>([]);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [titleInput, setTitleInput] = useState('');
+  const [descInput, setDescInput] = useState('');
 
+  // Hàm load danh sách habits
+  const loadHabits = async () => {
+    const db = await getDb();
+    const allHabits = await db.getAllAsync<Habit>(
+      'SELECT id, title, description, active, done_today, created_at FROM habits ORDER BY created_at DESC'
+    );
+    setHabits(allHabits);
+  };
+
+  // Khởi tạo DB + seed + load list
   useEffect(() => {
     (async () => {
       const db = await getDb();
@@ -60,15 +77,37 @@ export default function App() {
         );
       }
 
-      // 4. Lấy toàn bộ habits để hiển thị
-      const allHabits = await db.getAllAsync<Habit>(
-        'SELECT id, title, description, active, done_today, created_at FROM habits ORDER BY created_at DESC'
-      );
-      setHabits(allHabits);
+      // 4. Load danh sách lên màn hình
+      await loadHabits();
     })();
   }, []);
 
-  // Hàm render từng item trong list
+  // Câu 4: thêm habit mới bằng Modal
+  const handleAddHabit = async () => {
+    const title = titleInput.trim();
+    const desc = descInput.trim();
+
+    if (!title) {
+      Alert.alert('Lỗi', 'Tiêu đề thói quen không được để trống');
+      return;
+    }
+
+    const db = await getDb();
+    await db.runAsync(
+      'INSERT INTO habits (title, description, created_at) VALUES (?, ?, ?)',
+      title,
+      desc,
+      Date.now()
+    );
+
+    // Reset form + đóng modal + load lại list
+    setTitleInput('');
+    setDescInput('');
+    setModalVisible(false);
+    await loadHabits();
+  };
+
+  // Render từng item
   const renderItem = ({ item }: { item: Habit }) => (
     <View style={styles.item}>
       <Text style={styles.title}>{item.title}</Text>
@@ -82,6 +121,15 @@ export default function App() {
     <SafeAreaView style={styles.container}>
       <Text style={styles.header}>Habit Tracker</Text>
 
+      {/* Nút thêm thói quen (Câu 4) */}
+      <View style={styles.addButtonWrapper}>
+        <Button
+          title="＋ Thêm thói quen"
+          onPress={() => setModalVisible(true)}
+        />
+      </View>
+
+      {/* Danh sách thói quen */}
       {habits.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Text style={styles.emptyText}>
@@ -96,6 +144,48 @@ export default function App() {
           contentContainerStyle={{ paddingBottom: 16 }}
         />
       )}
+
+      {/* Modal thêm habit mới */}
+      <Modal
+        visible={modalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Thêm thói quen</Text>
+
+            <TextInput
+              placeholder="Tiêu đề (bắt buộc)"
+              value={titleInput}
+              onChangeText={setTitleInput}
+              style={styles.input}
+            />
+            <TextInput
+              placeholder="Mô tả (tuỳ chọn)"
+              value={descInput}
+              onChangeText={setDescInput}
+              style={[styles.input, { height: 80 }]}
+              multiline
+            />
+
+            <Button title="Lưu" onPress={handleAddHabit} />
+
+            <View style={{ height: 8 }} />
+
+            <Button
+              title="Huỷ"
+              color="gray"
+              onPress={() => {
+                setModalVisible(false);
+                setTitleInput('');
+                setDescInput('');
+              }}
+            />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -110,6 +200,9 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '700',
     textAlign: 'center',
+    marginBottom: 12,
+  },
+  addButtonWrapper: {
     marginBottom: 12,
   },
   item: {
@@ -136,5 +229,29 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#6b7280',
     textAlign: 'center',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  modalContent: {
+    backgroundColor: 'white',
+    borderRadius: 12,
+    padding: 16,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 8,
+    padding: 8,
+    marginBottom: 8,
   },
 });
