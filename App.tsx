@@ -29,7 +29,7 @@ export default function App() {
   const [modalVisible, setModalVisible] = useState(false);
   const [titleInput, setTitleInput] = useState('');
   const [descInput, setDescInput] = useState('');
-  const [editingHabit, setEditingHabit] = useState<Habit | null>(null); // 🔹 Câu 6
+  const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
 
   // Hàm load danh sách habits
   const loadHabits = async () => {
@@ -88,7 +88,7 @@ export default function App() {
     setModalVisible(true);
   };
 
-  // 🔥 Câu 4 + 6: Lưu habit (thêm hoặc sửa)
+  // Câu 4 + 6: Lưu habit (thêm hoặc sửa)
   const handleSaveHabit = async () => {
     const title = titleInput.trim();
     const desc = descInput.trim();
@@ -101,7 +101,7 @@ export default function App() {
     const db = await getDb();
 
     if (editingHabit) {
-      // 🔹 Đang sửa: UPDATE
+      // Đang sửa: UPDATE
       await db.runAsync(
         'UPDATE habits SET title = ?, description = ? WHERE id = ?',
         title,
@@ -109,7 +109,7 @@ export default function App() {
         editingHabit.id
       );
     } else {
-      // 🔹 Thêm mới: INSERT
+      // Thêm mới: INSERT
       await db.runAsync(
         'INSERT INTO habits (title, description, created_at) VALUES (?, ?, ?)',
         title,
@@ -118,7 +118,6 @@ export default function App() {
       );
     }
 
-    // Reset form + đóng modal + load lại list
     setTitleInput('');
     setDescInput('');
     setEditingHabit(null);
@@ -126,7 +125,7 @@ export default function App() {
     await loadHabits();
   };
 
-  // 🔥 Câu 5: Toggle done_today khi bấm vào habit
+  // Câu 5: Toggle done_today khi bấm vào habit
   const toggleDoneToday = async (habit: Habit) => {
     const db = await getDb();
     const newValue = habit.done_today === 1 ? 0 : 1;
@@ -140,12 +139,37 @@ export default function App() {
     await loadHabits();
   };
 
-  // 🔥 Câu 6: mở modal sửa khi nhấn giữ
+  // Câu 6: mở modal sửa khi nhấn giữ
   const openEditModal = (habit: Habit) => {
     setEditingHabit(habit);
     setTitleInput(habit.title);
     setDescInput(habit.description ?? '');
     setModalVisible(true);
+  };
+
+  // 🔥 Câu 7: XÓA habit (có xác nhận)
+  const deleteHabit = (habit: Habit) => {
+    Alert.alert(
+      'Xoá thói quen',
+      `Bạn có chắc muốn xoá "${habit.title}"?`,
+      [
+        { text: 'Huỷ', style: 'cancel' },
+        {
+          text: 'Xoá',
+          style: 'destructive',
+          onPress: () => {
+            (async () => {
+              const db = await getDb();
+              await db.runAsync(
+                'DELETE FROM habits WHERE id = ?',
+                habit.id
+              );
+              await loadHabits();
+            })();
+          },
+        },
+      ]
+    );
   };
 
   // Render từng item
@@ -169,9 +193,18 @@ export default function App() {
           <Text style={styles.description}>{item.description}</Text>
         ) : null}
 
-        <Text style={styles.statusText}>
-          Hôm nay: {done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}
-        </Text>
+        <View style={styles.itemFooter}>
+          <Text style={styles.statusText}>
+            Hôm nay: {done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}
+          </Text>
+
+          <Pressable
+            onPress={() => deleteHabit(item)}
+            hitSlop={8}
+          >
+            <Text style={styles.deleteText}>Xoá</Text>
+          </Pressable>
+        </View>
 
         <Text style={styles.hintText}>
           (Nhấn để đánh dấu, nhấn giữ để sửa)
@@ -191,7 +224,7 @@ export default function App() {
 
       {/* Danh sách thói quen */}
       {habits.length === 0 ? (
-        <View className="emptyContainer">
+        <View style={styles.emptyContainer}>
           <Text style={styles.emptyText}>
             Chưa có thói quen nào, hãy thêm một thói quen mới!
           </Text>
@@ -298,10 +331,20 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#4b5563',
   },
-  statusText: {
+  itemFooter: {
     marginTop: 6,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  statusText: {
     fontSize: 13,
     color: '#6b7280',
+  },
+  deleteText: {
+    fontSize: 13,
+    color: 'red',
+    fontWeight: '600',
   },
   hintText: {
     marginTop: 4,
