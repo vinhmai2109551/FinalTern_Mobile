@@ -1,6 +1,12 @@
 // src/db.ts
 import * as SQLite from 'expo-sqlite';
 
-const db = SQLite.openDatabase('habits.db');
+let db: SQLite.SQLiteDatabase | null = null;
 
-export default db;
+// Hàm này mở DB 1 lần và tái dùng
+export async function getDb() {
+  if (!db) {
+    db = await SQLite.openDatabaseAsync('habits.db');
+  }
+  return db;
+}
