@@ -1,5 +1,5 @@
 // App.tsx
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   SafeAreaView,
   View,
@@ -30,6 +30,10 @@ export default function App() {
   const [titleInput, setTitleInput] = useState('');
   const [descInput, setDescInput] = useState('');
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+
+  // 🔍 Câu 8: state cho search & filter
+  const [searchText, setSearchText] = useState('');
+  const [showOnlyActive, setShowOnlyActive] = useState(false);
 
   // Hàm load danh sách habits
   const loadHabits = async () => {
@@ -147,7 +151,7 @@ export default function App() {
     setModalVisible(true);
   };
 
-  // 🔥 Câu 7: XÓA habit (có xác nhận)
+  // Câu 7: XÓA habit (có xác nhận)
   const deleteHabit = (habit: Habit) => {
     Alert.alert(
       'Xoá thói quen',
@@ -171,6 +175,23 @@ export default function App() {
       ]
     );
   };
+
+  // 🔥 Câu 8: tính danh sách đã được filter theo search + active
+  const filteredHabits = useMemo(() => {
+    const keyword = searchText.trim().toLowerCase();
+
+    return habits.filter(habit => {
+      if (showOnlyActive && habit.active === 0) {
+        return false;
+      }
+
+      if (!keyword) return true;
+
+      return habit.title.toLowerCase().includes(keyword);
+      // Nếu muốn search cả description thì thêm:
+      // || (habit.description ?? '').toLowerCase().includes(keyword);
+    });
+  }, [habits, searchText, showOnlyActive]);
 
   // Render từng item
   const renderItem = ({ item }: { item: Habit }) => {
@@ -217,6 +238,24 @@ export default function App() {
     <SafeAreaView style={styles.container}>
       <Text style={styles.header}>Habit Tracker</Text>
 
+      {/* 🔍 Thanh search + filter (Câu 8) */}
+      <View style={styles.searchWrapper}>
+        <TextInput
+          placeholder="Tìm kiếm theo tiêu đề..."
+          value={searchText}
+          onChangeText={setSearchText}
+          style={styles.searchInput}
+        />
+        <Pressable
+          onPress={() => setShowOnlyActive(prev => !prev)}
+          style={styles.filterButton}
+        >
+          <Text style={styles.filterText}>
+            {showOnlyActive ? 'Hiện tất cả' : 'Chỉ hiện active'}
+          </Text>
+        </Pressable>
+      </View>
+
       {/* Nút thêm thói quen */}
       <View style={styles.addButtonWrapper}>
         <Button title="＋ Thêm thói quen" onPress={openAddModal} />
@@ -229,9 +268,15 @@ export default function App() {
             Chưa có thói quen nào, hãy thêm một thói quen mới!
           </Text>
         </View>
+      ) : filteredHabits.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyText}>
+            Không có thói quen nào khớp với từ khoá tìm kiếm.
+          </Text>
+        </View>
       ) : (
         <FlatList
-          data={habits}
+          data={filteredHabits}
           keyExtractor={item => item.id.toString()}
           renderItem={renderItem}
           contentContainerStyle={{ paddingBottom: 16 }}
@@ -303,6 +348,24 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
     marginBottom: 12,
+  },
+  searchWrapper: {
+    marginBottom: 8,
+  },
+  searchInput: {
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 8,
+    padding: 8,
+    marginBottom: 4,
+  },
+  filterButton: {
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+  },
+  filterText: {
+    fontSize: 13,
+    color: '#2563eb',
   },
   addButtonWrapper: {
     marginBottom: 12,
