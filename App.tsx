@@ -1,5 +1,5 @@
 // App.tsx
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   SafeAreaView,
   View,
@@ -12,88 +12,31 @@ import {
   Alert,
   Pressable,
 } from 'react-native';
-import { getDb } from './src/db';
-
-// Câu 9: URL API dùng MockAPI.io (của bạn)
-const API_URL = 'https://6917f24021a96359486e507e.mockapi.io/habits';
-
-// Kiểu Habit giống cấu trúc bảng trong DB
-type Habit = {
-  id: number;
-  title: string;
-  description: string | null;
-  active: number;
-  done_today: number;      // 0 hoặc 1
-  created_at: number | null;
-};
+import { Habit, useHabits } from './src/useHabits';
 
 export default function App() {
-  const [habits, setHabits] = useState<Habit[]>([]);
+  // UI cho modal + form
   const [modalVisible, setModalVisible] = useState(false);
   const [titleInput, setTitleInput] = useState('');
   const [descInput, setDescInput] = useState('');
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
 
-  // Câu 8: search + filter
-  const [searchText, setSearchText] = useState('');
-  const [showOnlyActive, setShowOnlyActive] = useState(false);
+  // Toàn bộ logic habits lấy từ hook
+  const {
+    filteredHabits,
+    searchText,
+    setSearchText,
+    showOnlyActive,
+    toggleFilterActive,
+    importLoading,
+    importError,
+    saveHabit,
+    toggleDoneToday,
+    deleteHabit,
+    importFromApi,
+  } = useHabits();
 
-  // Câu 9: trạng thái import API
-  const [importLoading, setImportLoading] = useState(false);
-  const [importError, setImportError] = useState<string | null>(null);
-
-  // Hàm load danh sách habits từ DB
-  const loadHabits = async () => {
-    const db = await getDb();
-    const allHabits = await db.getAllAsync<Habit>(
-      'SELECT id, title, description, active, done_today, created_at FROM habits ORDER BY created_at DESC'
-    );
-    setHabits(allHabits);
-  };
-
-  // Khởi tạo DB + seed + load list (Câu 1–3)
-  useEffect(() => {
-    (async () => {
-      const db = await getDb();
-
-      // Tạo bảng nếu chưa có
-      await db.execAsync(`
-        CREATE TABLE IF NOT EXISTS habits (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          title TEXT NOT NULL,
-          description TEXT,
-          active INTEGER DEFAULT 1,
-          done_today INTEGER DEFAULT 0,
-          created_at INTEGER
-        );
-      `);
-
-      // Seed nếu bảng trống
-      const row = await db.getFirstAsync<{ count: number }>(
-        'SELECT COUNT(*) AS count FROM habits'
-      );
-
-      if (!row || row.count === 0) {
-        await db.runAsync(
-          'INSERT INTO habits (title, description, created_at) VALUES (?, ?, ?)',
-          'Uống 2 lít nước',
-          'Uống đủ nước trong ngày',
-          Date.now()
-        );
-
-        await db.runAsync(
-          'INSERT INTO habits (title, description, created_at) VALUES (?, ?, ?)',
-          'Đi bộ 15 phút',
-          'Đi bộ nhẹ buổi tối',
-          Date.now()
-        );
-      }
-
-      await loadHabits();
-    })();
-  }, []);
-
-  // Mở modal ở mode "thêm mới"
+  // mở modal ở mode thêm mới
   const openAddModal = () => {
     setEditingHabit(null);
     setTitleInput('');
@@ -101,7 +44,15 @@ export default function App() {
     setModalVisible(true);
   };
 
-  // Câu 4 + 6: Lưu habit (thêm mới hoặc sửa)
+  // mở modal ở mode sửa
+  const openEditModal = (habit: Habit) => {
+    setEditingHabit(habit);
+    setTitleInput(habit.title);
+    setDescInput(habit.description ?? '');
+    setModalVisible(true);
+  };
+
+  // lưu (thêm hoặc sửa) – gọi xuống hook
   const handleSaveHabit = async () => {
     const title = titleInput.trim();
     const desc = descInput.trim();
@@ -111,57 +62,20 @@ export default function App() {
       return;
     }
 
-    const db = await getDb();
-
-    if (editingHabit) {
-      // Sửa
-      await db.runAsync(
-        'UPDATE habits SET title = ?, description = ? WHERE id = ?',
-        title,
-        desc,
-        editingHabit.id
-      );
-    } else {
-      // Thêm mới
-      await db.runAsync(
-        'INSERT INTO habits (title, description, created_at) VALUES (?, ?, ?)',
-        title,
-        desc,
-        Date.now()
-      );
-    }
+    await saveHabit({
+      id: editingHabit?.id,
+      title,
+      description: desc,
+    });
 
     setTitleInput('');
     setDescInput('');
     setEditingHabit(null);
     setModalVisible(false);
-    await loadHabits();
   };
 
-  // Câu 5: Toggle done_today khi bấm vào habit
-  const toggleDoneToday = async (habit: Habit) => {
-    const db = await getDb();
-    const newValue = habit.done_today === 1 ? 0 : 1;
-
-    await db.runAsync(
-      'UPDATE habits SET done_today = ? WHERE id = ?',
-      newValue,
-      habit.id
-    );
-
-    await loadHabits();
-  };
-
-  // Câu 6: mở modal sửa khi nhấn giữ
-  const openEditModal = (habit: Habit) => {
-    setEditingHabit(habit);
-    setTitleInput(habit.title);
-    setDescInput(habit.description ?? '');
-    setModalVisible(true);
-  };
-
-  // Câu 7: Xoá habit (có confirm)
-  const deleteHabit = (habit: Habit) => {
+  // Xoá có confirm → xong rồi gọi hook deleteHabit
+  const handleDeleteHabitPress = (habit: Habit) => {
     Alert.alert(
       'Xoá thói quen',
       `Bạn có chắc muốn xoá "${habit.title}"?`,
@@ -171,89 +85,14 @@ export default function App() {
           text: 'Xoá',
           style: 'destructive',
           onPress: () => {
-            (async () => {
-              const db = await getDb();
-              await db.runAsync(
-                'DELETE FROM habits WHERE id = ?',
-                habit.id
-              );
-              await loadHabits();
-            })();
+            deleteHabit(habit.id);
           },
         },
       ]
     );
   };
 
-  // Câu 8: danh sách đã filter theo search + active
-  const filteredHabits = useMemo(() => {
-    const keyword = searchText.trim().toLowerCase();
-
-    return habits.filter(habit => {
-      if (showOnlyActive && habit.active === 0) return false;
-      if (!keyword) return true;
-      return habit.title.toLowerCase().includes(keyword);
-    });
-  }, [habits, searchText, showOnlyActive]);
-
-  // Câu 9: Import từ MockAPI, tránh trùng title
-  const importFromApi = async () => {
-    try {
-      setImportLoading(true);
-      setImportError(null);
-
-      const res = await fetch(API_URL);
-      if (!res.ok) {
-        throw new Error(`Import thất bại: ${res.status}`);
-      }
-
-      const data = await res.json();
-
-      const apiHabits: {
-        title?: string;
-        name?: string;
-        description?: string;
-        active?: number;
-      }[] = data;
-
-      const db = await getDb();
-
-      // lấy các title đã có
-      const existingTitles = new Set(
-        habits.map(h => h.title.trim().toLowerCase())
-      );
-
-      for (const item of apiHabits) {
-        const rawTitle = (item.title ?? item.name ?? '').trim();
-        if (!rawTitle) continue;
-
-        const normalized = rawTitle.toLowerCase();
-        if (existingTitles.has(normalized)) continue; // trùng thì bỏ
-
-        const desc = (item.description ?? '').trim();
-        const active = item.active ?? 1;
-
-        await db.runAsync(
-          'INSERT INTO habits (title, description, active, created_at) VALUES (?, ?, ?, ?)',
-          rawTitle,
-          desc,
-          active,
-          Date.now()
-        );
-
-        existingTitles.add(normalized);
-      }
-
-      await loadHabits();
-      setImportLoading(false);
-    } catch (err: any) {
-      console.log('Import error', err);
-      setImportError(err?.message ?? 'Có lỗi xảy ra khi import');
-      setImportLoading(false);
-    }
-  };
-
-  // Render từng item trong list
+  // UI từng item
   const renderItem = ({ item }: { item: Habit }) => {
     const done = item.done_today === 1;
 
@@ -279,7 +118,7 @@ export default function App() {
             Hôm nay: {done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}
           </Text>
 
-          <Pressable onPress={() => deleteHabit(item)} hitSlop={8}>
+          <Pressable onPress={() => handleDeleteHabitPress(item)} hitSlop={8}>
             <Text style={styles.deleteText}>Xoá</Text>
           </Pressable>
         </View>
@@ -304,7 +143,7 @@ export default function App() {
           style={styles.searchInput}
         />
         <Pressable
-          onPress={() => setShowOnlyActive(prev => !prev)}
+          onPress={toggleFilterActive}
           style={styles.filterButton}
         >
           <Text style={styles.filterText}>
@@ -331,16 +170,10 @@ export default function App() {
       </View>
 
       {/* Danh sách thói quen */}
-      {habits.length === 0 ? (
+      {filteredHabits.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Text style={styles.emptyText}>
-            Chưa có thói quen nào, hãy thêm một thói quen mới!
-          </Text>
-        </View>
-      ) : filteredHabits.length === 0 ? (
-        <View style={styles.emptyContainer}>
-          <Text style={styles.emptyText}>
-            Không có thói quen nào khớp với từ khoá tìm kiếm.
+            Không có thói quen nào, hãy thêm hoặc import mới!
           </Text>
         </View>
       ) : (
