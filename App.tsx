@@ -29,6 +29,7 @@ export default function App() {
   const [modalVisible, setModalVisible] = useState(false);
   const [titleInput, setTitleInput] = useState('');
   const [descInput, setDescInput] = useState('');
+  const [editingHabit, setEditingHabit] = useState<Habit | null>(null); // 🔹 Câu 6
 
   // Hàm load danh sách habits
   const loadHabits = async () => {
@@ -44,7 +45,6 @@ export default function App() {
     (async () => {
       const db = await getDb();
 
-      // 1. Tạo bảng nếu chưa có
       await db.execAsync(`
         CREATE TABLE IF NOT EXISTS habits (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,12 +56,10 @@ export default function App() {
         );
       `);
 
-      // 2. Kiểm tra xem có dữ liệu chưa
       const row = await db.getFirstAsync<{ count: number }>(
         'SELECT COUNT(*) AS count FROM habits'
       );
 
-      // 3. Nếu chưa có thì seed 2 habit mẫu
       if (!row || row.count === 0) {
         await db.runAsync(
           'INSERT INTO habits (title, description, created_at) VALUES (?, ?, ?)',
@@ -78,13 +76,20 @@ export default function App() {
         );
       }
 
-      // 4. Load danh sách lên màn hình
       await loadHabits();
     })();
   }, []);
 
-  // Câu 4: thêm habit mới bằng Modal
-  const handleAddHabit = async () => {
+  // Mở modal ở mode "thêm mới"
+  const openAddModal = () => {
+    setEditingHabit(null);
+    setTitleInput('');
+    setDescInput('');
+    setModalVisible(true);
+  };
+
+  // 🔥 Câu 4 + 6: Lưu habit (thêm hoặc sửa)
+  const handleSaveHabit = async () => {
     const title = titleInput.trim();
     const desc = descInput.trim();
 
@@ -94,16 +99,29 @@ export default function App() {
     }
 
     const db = await getDb();
-    await db.runAsync(
-      'INSERT INTO habits (title, description, created_at) VALUES (?, ?, ?)',
-      title,
-      desc,
-      Date.now()
-    );
+
+    if (editingHabit) {
+      // 🔹 Đang sửa: UPDATE
+      await db.runAsync(
+        'UPDATE habits SET title = ?, description = ? WHERE id = ?',
+        title,
+        desc,
+        editingHabit.id
+      );
+    } else {
+      // 🔹 Thêm mới: INSERT
+      await db.runAsync(
+        'INSERT INTO habits (title, description, created_at) VALUES (?, ?, ?)',
+        title,
+        desc,
+        Date.now()
+      );
+    }
 
     // Reset form + đóng modal + load lại list
     setTitleInput('');
     setDescInput('');
+    setEditingHabit(null);
     setModalVisible(false);
     await loadHabits();
   };
@@ -122,13 +140,22 @@ export default function App() {
     await loadHabits();
   };
 
+  // 🔥 Câu 6: mở modal sửa khi nhấn giữ
+  const openEditModal = (habit: Habit) => {
+    setEditingHabit(habit);
+    setTitleInput(habit.title);
+    setDescInput(habit.description ?? '');
+    setModalVisible(true);
+  };
+
   // Render từng item
   const renderItem = ({ item }: { item: Habit }) => {
     const done = item.done_today === 1;
 
     return (
       <Pressable
-        onPress={() => toggleDoneToday(item)}
+        onPress={() => toggleDoneToday(item)}      // tap: toggle done_today
+        onLongPress={() => openEditModal(item)}    // long press: sửa
         style={[
           styles.item,
           done && styles.itemDone,
@@ -145,6 +172,10 @@ export default function App() {
         <Text style={styles.statusText}>
           Hôm nay: {done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}
         </Text>
+
+        <Text style={styles.hintText}>
+          (Nhấn để đánh dấu, nhấn giữ để sửa)
+        </Text>
       </Pressable>
     );
   };
@@ -153,17 +184,14 @@ export default function App() {
     <SafeAreaView style={styles.container}>
       <Text style={styles.header}>Habit Tracker</Text>
 
-      {/* Nút thêm thói quen (Câu 4) */}
+      {/* Nút thêm thói quen */}
       <View style={styles.addButtonWrapper}>
-        <Button
-          title="＋ Thêm thói quen"
-          onPress={() => setModalVisible(true)}
-        />
+        <Button title="＋ Thêm thói quen" onPress={openAddModal} />
       </View>
 
       {/* Danh sách thói quen */}
       {habits.length === 0 ? (
-        <View style={styles.emptyContainer}>
+        <View className="emptyContainer">
           <Text style={styles.emptyText}>
             Chưa có thói quen nào, hãy thêm một thói quen mới!
           </Text>
@@ -177,16 +205,21 @@ export default function App() {
         />
       )}
 
-      {/* Modal thêm habit mới */}
+      {/* Modal thêm / sửa habit */}
       <Modal
         visible={modalVisible}
         transparent
         animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={() => {
+          setModalVisible(false);
+          setEditingHabit(null);
+        }}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Thêm thói quen</Text>
+            <Text style={styles.modalTitle}>
+              {editingHabit ? 'Sửa thói quen' : 'Thêm thói quen'}
+            </Text>
 
             <TextInput
               placeholder="Tiêu đề (bắt buộc)"
@@ -202,7 +235,10 @@ export default function App() {
               multiline
             />
 
-            <Button title="Lưu" onPress={handleAddHabit} />
+            <Button
+              title={editingHabit ? 'Lưu chỉnh sửa' : 'Lưu'}
+              onPress={handleSaveHabit}
+            />
 
             <View style={{ height: 8 }} />
 
@@ -211,6 +247,7 @@ export default function App() {
               color="gray"
               onPress={() => {
                 setModalVisible(false);
+                setEditingHabit(null);
                 setTitleInput('');
                 setDescInput('');
               }}
@@ -265,6 +302,12 @@ const styles = StyleSheet.create({
     marginTop: 6,
     fontSize: 13,
     color: '#6b7280',
+  },
+  hintText: {
+    marginTop: 4,
+    fontSize: 11,
+    color: '#9ca3af',
+    fontStyle: 'italic',
   },
   emptyContainer: {
     flex: 1,
